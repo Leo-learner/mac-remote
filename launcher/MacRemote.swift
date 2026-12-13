@@ -81,7 +81,7 @@ final class TerminalProcess {
     private static let rtld = UnsafeMutableRawPointer(bitPattern: -2)
     private static let setDisclaim = dlsym(rtld, "responsibility_spawnattrs_setdisclaim").map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>?, Int32) -> Int32).self) }
     private static let responsiblePID = dlsym(rtld, "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (pid_t) -> pid_t).self) }
-    private var pid: pid_t = 0, input: Int32 = -1, exitWatch: DispatchSourceProcess?
+    private var pid: pid_t = 0, input: Int32 = -1, reader: FileHandle?, exitWatch: DispatchSourceProcess?
     var isRunning: Bool { pid > 0 }
 
     func start(onLine: @escaping (Data) -> Void, onExit: @escaping (Int32) -> Void) throws {
@@ -125,10 +125,11 @@ final class TerminalProcess {
         self.pid = child; self.input = inP[1]; _ = fcntl(input, F_SETFL, fcntl(input, F_GETFL) | O_NONBLOCK)
         var pending = Data()
         let rh = FileHandle(fileDescriptor: outP[0], closeOnDealloc: true)
-        rh.readabilityHandler = { h in
+        reader?.readabilityHandler = nil; reader = rh
+        rh.readabilityHandler = { [weak self] h in
             let data = h.availableData; if data.isEmpty { h.readabilityHandler = nil }
             DispatchQueue.main.async {
-                if data.isEmpty { if !pending.isEmpty { onLine(pending); pending = Data() }; return }
+                if data.isEmpty { if !pending.isEmpty { onLine(pending); pending = Data() }; if self?.reader === h { self?.reader = nil }; return }
                 pending.append(data)
                 while let nl = pending.firstIndex(of: 0x0A) { onLine(pending.subdata(in: pending.startIndex..<nl)); pending.removeSubrange(pending.startIndex...nl) }
                 if pending.count > 1 << 20 { onLine(pending); pending = Data() }

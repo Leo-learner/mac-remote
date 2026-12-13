@@ -96,9 +96,9 @@ export async function createRelay(config) {
     for (const [k, v] of Object.entries(BASE_HEADERS)) res.setHeader(k, v);
     res.setHeader('Content-Security-Policy', pathname.startsWith('/app') ? APP_CSP : PUBLIC_CSP);
 
-    if (m === 'GET' && pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /\n');
-    if (m === 'GET' && pathname === '/') { res.setHeader('Cache-Control', 'no-store'); return sessionOf(req) ? redirect(res, '/app/') : pubStatic.serve(req, res, '/login.html', 'no-store'); }
-    if (m === 'GET' && pathname === '/pair') return pubStatic.serve(req, res, '/pair.html', 'no-store');
+    if ((m === 'GET' || m === 'HEAD') && pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /\n');
+    if ((m === 'GET' || m === 'HEAD') && pathname === '/') { res.setHeader('Cache-Control', 'no-store'); return sessionOf(req) ? redirect(res, '/app/') : pubStatic.serve(req, res, '/login.html', 'no-store'); }
+    if ((m === 'GET' || m === 'HEAD') && pathname === '/pair') return pubStatic.serve(req, res, '/pair.html', 'no-store');
     if ((m === 'GET' || m === 'HEAD') && pathname.startsWith('/shared/')) {
       const rel = pathname.slice(7);
       return (BROWSER_SHARED.has(rel) && sharedStatic.serve(req, res, rel)) || sendText(res, 404, 'Not found');

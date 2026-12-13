@@ -3,6 +3,7 @@ import AppKit
 import ApplicationServices
 import AudioToolbox
 import CoreAudio
+import CoreBluetooth
 import CoreWLAN
 import CryptoKit
 import Darwin
@@ -290,6 +291,7 @@ enum NativeMac {
         return r.ok ? ["device": "en0", "on": r.out.lowercased().hasSuffix("on")] : nil
     }
     static func getBluetooth() -> [String: Any]? {
+        guard CBManager.authorization == .allowedAlways else { return nil }
         if let h = btLib, let sym = dlsym(h, "IOBluetoothPreferenceGetControllerPowerState") {
             let v = unsafeBitCast(sym, to: (@convention(c) () -> Int32).self)()
             if v == 0 || v == 1 { return ["on": v == 1] }
@@ -298,6 +300,7 @@ enum NativeMac {
         return r.ok && (r.out == "0" || r.out == "1") ? ["on": r.out == "1"] : nil
     }
     static func setBluetooth(_ on: Bool) throws {
+        guard CBManager.authorization == .allowedAlways else { throw OrbitError("command-failed", "Bluetooth not authorized") }
         if let h = btLib, let sym = dlsym(h, "IOBluetoothPreferenceSetControllerPowerState") {
             unsafeBitCast(sym, to: (@convention(c) (Int32) -> Void).self)(on ? 1 : 0); return
         }
@@ -570,7 +573,7 @@ final class OrbitCore: NSObject, URLSessionWebSocketDelegate {
         lock.lock(); let entry = cache[name]; lock.unlock()
         if let e = entry {
             if Date().timeIntervalSince(e.at) < (e.fail ? (retryFail ?? ttl) : ttl) { return e.val }
-            if bg { ddcQ.async { let v = read(); self.lock.lock(); self.cache[name] = (Date(), v, v == nil); self.lock.unlock() }; return e.val }
+            if bg { DispatchQueue.global(qos: .utility).async { let v = read(); self.lock.lock(); self.cache[name] = (Date(), v, v == nil); self.lock.unlock() }; return e.val }
         }
         let v = read(); lock.lock(); cache[name] = (Date(), v, v == nil); lock.unlock(); return v
     }

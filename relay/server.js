@@ -74,8 +74,8 @@ export function createRelay(config) {
     for (const [k, v] of Object.entries(SEC_HEADERS)) res.setHeader(k, v);
     const { pathname } = new URL(req.url, 'http://relay'), ip = clientIp(req), m = req.method;
 
-    if (m === 'GET' && pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /\n');
-    if (m === 'GET' && pathname === '/') { res.setHeader('Cache-Control', 'no-store'); return sessionOf(req) ? redirect(res, '/app/') : pubStatic.serve(req, res, '/login.html', 'no-store'); }
+    if ((m === 'GET' || m === 'HEAD') && pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /\n');
+    if ((m === 'GET' || m === 'HEAD') && pathname === '/') { res.setHeader('Cache-Control', 'no-store'); return sessionOf(req) ? redirect(res, '/app/') : pubStatic.serve(req, res, '/login.html', 'no-store'); }
 
     if (m === 'POST' && pathname === '/auth/login') {
       res.setHeader('Cache-Control', 'no-store');
