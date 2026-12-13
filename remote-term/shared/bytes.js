@@ -1,5 +1,4 @@
-// Byte helpers shared by the browser and Node. Both have btoa/atob, TextEncoder and WebCrypto,
-// so every module in shared/ runs unchanged on the phone, the relay and the Mac.
+// Byte helpers shared by browser, relay, and agent.
 export const encoder = new TextEncoder();
 export const decoder = new TextDecoder();
 
@@ -14,34 +13,26 @@ export function bytes(input) {
 
 export function concat(...parts) {
   const list = parts.map(bytes);
-  const out = new Uint8Array(list.reduce((total, part) => total + part.length, 0));
-  let offset = 0;
-  for (const part of list) {
-    out.set(part, offset);
-    offset += part.length;
-  }
+  const out = new Uint8Array(list.reduce((n, p) => n + p.length, 0));
+  let off = 0;
+  for (const p of list) { out.set(p, off); off += p.length; }
   return out;
 }
 
 export function toB64u(input) {
-  const data = bytes(input);
-  let binary = '';
-  for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const d = bytes(input);
+  let bin = '';
+  for (let i = 0; i < d.length; i += 0x8000) bin += String.fromCharCode(...d.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// Throws on anything that is not base64url, and on a length mismatch when one is expected.
 export function fromB64u(text, expectedLength) {
   if (typeof text !== 'string' || !/^[A-Za-z0-9_-]*$/.test(text)) throw new TypeError('invalid base64url');
-  const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4));
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
-  if (expectedLength !== undefined && out.length !== expectedLength) {
-    throw new TypeError(`expected ${expectedLength} bytes, got ${out.length}`);
-  }
+  const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  if (expectedLength !== undefined && out.length !== expectedLength) throw new TypeError(`expected ${expectedLength} bytes, got ${out.length}`);
   return out;
 }
 
-export function randomBytes(length) {
-  return globalThis.crypto.getRandomValues(new Uint8Array(length));
-}
+export const randomBytes = (length) => globalThis.crypto.getRandomValues(new Uint8Array(length));

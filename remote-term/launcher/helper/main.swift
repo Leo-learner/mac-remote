@@ -56,7 +56,7 @@ for fd: Int32 in 0...2 {
 }
 
 var child: pid_t = 0
-let argv = [strdup(node), strdup(script), nil]
+let argv = [strdup(node), strdup("--max-old-space-size=96"), strdup(script), nil]
 check(posix_spawn(&child, node, &actions, &attributes, argv, environ), "cannot start \(node)")
 
 // MacRemote stops the terminal with SIGTERM. The agent answers it by hanging up its sessions and
