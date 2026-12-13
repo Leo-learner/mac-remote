@@ -1,41 +1,63 @@
-// Agent configuration and state, in ~/Library/Application Support/RemoteTerm (mode 700).
-// REMOTE_TERM_HOME points somewhere else for tests and local development.
+// Agent config & atomic JSON store.
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { readJson } from './store.js';
+import { dirname, join } from 'node:path';
 
-export const HOME = process.env.REMOTE_TERM_HOME || join(homedir(), 'Library', 'Application Support', 'RemoteTerm');
-
+export const STATE_DIR = process.env.REMOTE_TERM_HOME || process.env.REMOTE_TERM_DIR || join(homedir(), 'Library', 'Application Support', 'RemoteTerm');
 export const paths = {
-  config: join(HOME, 'agent.json'),
-  credentials: join(HOME, 'credentials.json'),
-  tickets: join(HOME, 'tickets.json'),
-  push: join(HOME, 'push.json'),
-  zsh: join(HOME, 'shell', 'zsh'),
+  dir: STATE_DIR,
+  config: process.env.REMOTE_TERM_CONFIG || join(STATE_DIR, 'agent.json'),
+  credentials: join(STATE_DIR, 'credentials.json'),
+  tickets: join(STATE_DIR, 'tickets.json'),
+  push: join(STATE_DIR, 'push.json'),
+  zsh: join(STATE_DIR, 'zsh'),
 };
 
-const LOCAL = /^(ws|http):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/;
+export async function readJson(file, fallback) {
+  try { return JSON.parse(await readFile(file, 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+}
 
-export function originFromRelayUrl(relayUrl) {
-  const url = new URL(relayUrl);
-  return `${url.protocol === 'wss:' ? 'https:' : 'http:'}//${url.host}`;
+export async function writeJson(file, value) {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  await rename(tmp, file);
+}
+
+export class JsonFile {
+  constructor(file, fallback) { this.file = file; this.fallback = fallback; this.value = null; this.tail = Promise.resolve(); }
+  async load() { this.value = await readJson(this.file, structuredClone(this.fallback)); return this.value; }
+  save() {
+    const snap = structuredClone(this.value);
+    this.tail = this.tail.then(() => writeJson(this.file, snap)).catch(() => {});
+    return this.tail;
+  }
 }
 
 export function checkConfig(raw) {
-  const { relayUrl, deviceToken } = raw ?? {};
-  if (typeof relayUrl !== 'string' || !(relayUrl.startsWith('wss://') || LOCAL.test(relayUrl))) {
-    throw new Error('relayUrl must be wss://… (plain ws:// only for localhost)');
+  if (!raw || typeof raw.relayUrl !== 'string' || typeof raw.deviceToken !== 'string' || raw.deviceToken.length < 16) {
+    throw new Error('config needs relayUrl and deviceToken (run node agent/setup.js)');
   }
-  if (typeof deviceToken !== 'string' || deviceToken.length < 32) throw new Error('deviceToken is missing or too short');
-  const origin = (raw.origin ?? originFromRelayUrl(relayUrl)).replace(/\/$/, '');
-  const { hostname, protocol } = new URL(origin);
-  // Passkeys need https, except on localhost; and an IP address can never be a passkey's site.
-  if (protocol !== 'https:' && hostname !== 'localhost') throw new Error('origin must be https:// (http:// only for localhost)');
-  return { relayUrl, deviceToken, origin, rpId: hostname, pushProxy: raw.pushProxy || undefined };
+  const relay = new URL(raw.relayUrl);
+  if (relay.protocol !== 'wss:' && relay.protocol !== 'ws:') throw new Error('relayUrl must be ws:// or wss://');
+  const originUrl = new URL(raw.origin || `${relay.protocol === 'wss:' ? 'https:' : 'http:'}//${relay.host}`);
+  if (originUrl.protocol !== 'https:' && originUrl.hostname !== 'localhost') {
+    throw new Error('origin must be https:// (http:// is allowed for localhost only)');
+  }
+  return {
+    relayUrl: raw.relayUrl,
+    deviceToken: raw.deviceToken,
+    origin: originUrl.origin,
+    rpId: originUrl.hostname,
+    pushProxy: typeof raw.pushProxy === 'string' && raw.pushProxy ? raw.pushProxy : undefined,
+  };
 }
 
-export async function loadConfig(file = paths.config) {
-  const raw = await readJson(file, null);
-  if (!raw) throw new Error(`${file} is missing: run "node agent/setup.js <relay-url>" first`);
-  return checkConfig(raw);
+export async function loadConfig() {
+  try { return checkConfig(JSON.parse(await readFile(paths.config, 'utf8'))); }
+  catch (e) {
+    if (e.code === 'ENOENT') throw new Error(`missing ${paths.config} (run node agent/setup.js <relay-url>)`);
+    throw e;
+  }
 }

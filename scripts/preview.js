@@ -1,152 +1,50 @@
-// Local UI preview: serves web/ on 127.0.0.1 without the relay or a login.
-// Reads come from the real agent code (state, installed apps, icons); every change is only
-// simulated in memory, so nothing on the Mac is touched.
-//   npm run preview   ->   http://127.0.0.1:3099/app/
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { extname, join, normalize, sep } from 'node:path';
+// Local UI preview server (http://127.0.0.1:3099/app/): reads real Mac state via MacRemote --cli; edits are simulated.
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dispatch } from '../agent/registry.js';
 import { validateParams } from '../shared/actions.js';
+import { createHttpServer, loadStaticDir, readJsonBody, redirect, sendJson, sendText } from '../shared/relay-core.js';
 
-const PORT = Number(process.env.PREVIEW_PORT || 3099);
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json',
-};
+const BIN = process.env.MAC_REMOTE_BIN || join(homedir(), 'Applications/MacRemote.app/Contents/MacOS/MacRemote');
+const cli = (args) => new Promise((res, rej) => execFile(BIN, ['--cli', ...args], { maxBuffer: 8 << 20 }, (e, out) => (e ? rej(e) : res(JSON.parse(out)))));
 
-let state = null;
+let state = existsSync(BIN) ? await cli(['state.get']).catch(() => null) : null;
+state ??= { ts: Date.now(), host: { name: 'Mac Preview' }, capabilities: { bluetooth: true, systemProxy: true, openclaw: false, brightness: true, nightShift: true, stageManager: true, mediaKeys: true }, network: { wifi: { device: 'en0', on: true, isUplink: true }, bluetooth: { on: true }, proxy: { on: false } }, display: { dark: true, nightShift: { enabled: false }, stageManager: false, screens: [{ id: 'builtin:1', name: 'Display', brightness: 70, kind: 'builtin' }] }, services: { openclaw: null }, sound: { volume: 40, muted: false, outputs: [{ id: 'out', name: 'Speakers', transport: 'builtin', current: true }] }, apps: [], battery: { percent: 85, onAC: true } };
 
-async function currentState() {
-  state ??= await dispatch('state.get', {});
-  state.ts = Date.now();
-  return state;
-}
-
-function simulate(action, params, confirmed) {
-  const s = state;
-  switch (action) {
-    case 'wifi.set':
-      s.network.wifi.on = params.on;
-      return { on: params.on, restoreAt: params.restoreAfterSec ? Date.now() + params.restoreAfterSec * 1000 : null };
-    case 'bluetooth.set':
-      s.network.bluetooth = { on: params.on };
-      return { on: params.on };
-    case 'openclaw.set':
-      s.services.openclaw = { ...(s.services.openclaw ?? {}), on: params.on, ready: params.on, egress: params.on };
-      return { on: params.on };
-    case 'proxy.set':
-      s.network.proxy = { ...(s.network.proxy ?? {}), on: params.on };
-      return { on: params.on };
-    case 'display.brightness.set': {
-      const screen = s.display.screens.find((item) => item.id === params.display);
-      if (screen) screen.brightness = params.value;
-      return params;
-    }
-    case 'display.dark.set':
-      s.display.dark = params.on;
-      return params;
-    case 'display.nightShift.set':
-      s.display.nightShift = { ...(s.display.nightShift ?? {}), enabled: params.on };
-      return params;
-    case 'display.stageManager.set':
-      s.display.stageManager = params.on;
-      return params;
-    case 'sound.volume.set':
-      s.sound.volume = params.value;
-      return params;
-    case 'sound.mute.set':
-      s.sound.muted = params.on;
-      return params;
-    case 'sound.output.set':
-      for (const output of s.sound.outputs) output.current = output.id === params.id;
-      return params;
-    case 'apps.hide': {
-      const app = s.apps.find((item) => item.pid === params.pid);
-      if (app) app.hidden = true;
-      return { pid: params.pid, name: app?.name };
-    }
-    case 'apps.quit':
-    case 'apps.forceQuit': {
-      if (action === 'apps.forceQuit' && !confirmed) {
-        return { needsConfirm: true, reason: '强制退出会丢失未保存的内容（预览模拟）' };
-      }
-      const app = s.apps.find((item) => item.pid === params.pid);
-      s.apps = s.apps.filter((item) => item.pid !== params.pid);
-      return { pid: params.pid, name: app?.name, stillRunning: false };
-    }
-    default:
-      return { ...params };
+const pub = loadStaticDir(join(WEB, 'public')), app = loadStaticDir(join(WEB, 'app'), { cacheControl: 'no-cache' });
+const server = createHttpServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://127.0.0.1');
+  if (pathname === '/') return redirect(res, '/app/');
+  if (pathname === '/api/state') return sendJson(res, 200, { ok: true, online: true, lastSeen: Date.now(), stateAt: Date.now(), state });
+  if (pathname === '/api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    res.write(`data: ${JSON.stringify({ ok: true, online: true, lastSeen: Date.now(), stateAt: Date.now(), state })}\n\n`);
+    return;
   }
-}
-
-async function handleAction({ action, params = {}, confirmed = false }) {
-  const check = validateParams(action, params);
-  if (!check.ok) return { ok: false, error: 'bad-params', message: check.error };
-  if (action === 'state.get') return { ok: true, result: await currentState() };
-  if (action === 'apps.installed' || action === 'apps.icon') return { ok: true, result: await dispatch(action, check.params) };
-  await currentState();
-  const result = simulate(action, check.params, confirmed === true);
-  return { ok: true, result, state: result.needsConfirm ? undefined : state };
-}
-
-async function readBody(req) {
-  let data = '';
-  for await (const chunk of req) {
-    data += chunk;
-    if (data.length > 16_384) throw new Error('body too large');
+  if (pathname === '/api/installed') return sendJson(res, 200, { ok: true, apps: existsSync(BIN) ? await cli(['apps.installed']).catch(() => []) : [] });
+  if (pathname.startsWith('/api/icon/') && existsSync(BIN)) {
+    const r = await cli(['apps.icon', JSON.stringify({ bundleId: decodeURIComponent(pathname.slice(10)) })]).catch(() => null);
+    if (r?.png) { const buf = Buffer.from(r.png, 'base64'); res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length }); return res.end(buf); }
+    return sendText(res, 404, '');
   }
-  return data ? JSON.parse(data) : {};
-}
-
-function send(res, status, body, type = 'application/json; charset=utf-8') {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
-}
-
-async function serveStatic(pathname, res) {
-  let relative;
-  if (pathname === '/') relative = 'public/login.html';
-  else if (pathname === '/app' || pathname === '/app/') relative = 'app/index.html';
-  else if (pathname.startsWith('/app/')) relative = `app/${pathname.slice(5)}`;
-  else relative = `public/${pathname.slice(1)}`;
-  const file = normalize(join(WEB, decodeURIComponent(relative)));
-  if (!file.startsWith(WEB.endsWith(sep) ? WEB : WEB + sep)) return send(res, 403, 'forbidden', 'text/plain');
-  try {
-    send(res, 200, await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream');
-  } catch {
-    send(res, 404, 'not found', 'text/plain');
+  if (req.method === 'POST' && pathname === '/api/action') {
+    const { action, params = {} } = await readJsonBody(req);
+    const v = validateParams(action, params);
+    if (!v.ok) return sendJson(res, 400, { ok: false, error: 'bad-params', message: v.error });
+    if (action === 'sound.volume.set') state.sound.volume = params.value;
+    if (action === 'sound.mute.set') state.sound.muted = params.on;
+    if (action === 'display.dark.set') state.display.dark = params.on;
+    if (action === 'display.nightShift.set' && state.display.nightShift) state.display.nightShift.enabled = params.on;
+    if (action === 'display.stageManager.set') state.display.stageManager = params.on;
+    if (action === 'bluetooth.set' && state.network.bluetooth) state.network.bluetooth.on = params.on;
+    if (action === 'proxy.set' && state.network.proxy) state.network.proxy.on = params.on;
+    return sendJson(res, 200, { ok: true, result: params, state });
   }
-}
-
-const server = createServer(async (req, res) => {
-  // Loopback only, and refuse foreign Host headers (DNS rebinding).
-  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return send(res, 403, 'forbidden', 'text/plain');
-  const { pathname } = new URL(req.url, 'http://preview');
-  try {
-    if (pathname === '/api/state') {
-      return send(res, 200, { ok: true, online: true, lastSeen: Date.now(), stateAt: Date.now(), state: await currentState() });
-    }
-    if (pathname === '/api/action' && req.method === 'POST') {
-      const reply = await handleAction(await readBody(req));
-      return send(res, reply.ok ? 200 : 400, reply);
-    }
-    if (pathname === '/api/installed') return send(res, 200, { ok: true, apps: await dispatch('apps.installed', {}) });
-    if (pathname.startsWith('/api/icon/')) {
-      const { png } = await dispatch('apps.icon', { bundleId: decodeURIComponent(pathname.slice('/api/icon/'.length)) });
-      return send(res, 200, Buffer.from(png, 'base64'), 'image/png');
-    }
-    if (pathname === '/auth/logout') return send(res, 200, { ok: true });
-    return serveStatic(pathname, res);
-  } catch (error) {
-    return send(res, 400, { ok: false, error: error.code || 'internal', message: error.message });
-  }
+  if (pathname.startsWith('/app/') && app.serve(req, res, pathname === '/app/' ? '/index.html' : pathname.slice(4))) return;
+  if (pub.serve(req, res, pathname)) return;
+  sendText(res, 404, 'Not found');
 });
-
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`preview: http://127.0.0.1:${PORT}/app/  (reads are real, changes are simulated)`);
-});
+server.listen(Number(process.env.PORT || 3099), '127.0.0.1', () => console.log(`preview: http://127.0.0.1:${process.env.PORT || 3099}/app/`));
