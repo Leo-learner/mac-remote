@@ -1,8 +1,8 @@
 // The browser modules that are pure logic: key encoding and the compose bar's danger check.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dangerReason } from '../web/app/js/danger.js';
-import { KEYS, cursorKey, withModifiers } from '../web/app/js/keys.js';
+import { dangerReason } from '../../web/app/js/danger.js';
+import { KEYS, cursorKey, withModifiers } from '../../web/app/js/keys.js';
 
 test('ctrl turns letters and a few symbols into control codes; alt prefixes ESC', () => {
   assert.equal(withModifiers('c', { ctrl: true }), '\x03');

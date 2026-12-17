@@ -1,14 +1,13 @@
-# /etc/systemd/system/mac-remote-relay.service
 [Unit]
-Description=mac-remote relay
+Description=mac-remote unified relay (Harbor + Orbit)
 After=network.target
 
 [Service]
 Type=simple
 User=leo
 Group=leo
-WorkingDirectory=/opt/apps/mac-remote-relay/relay
-EnvironmentFile=/opt/apps/mac-remote-relay/relay/.env
+WorkingDirectory=/opt/apps/remote-term-relay/relay
+EnvironmentFile=/opt/apps/remote-term-relay/relay/.env
 ExecStart=/usr/bin/node --max-old-space-size=32 server.js
 Restart=always
 RestartSec=5
@@ -16,7 +15,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/apps/mac-remote-relay/relay/data
+ReadWritePaths=/opt/apps/remote-term-relay/relay/data
 MemoryMax=96M
 
 [Install]

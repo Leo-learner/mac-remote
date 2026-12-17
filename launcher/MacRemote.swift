@@ -494,7 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         oLine.title = "远程控制：\(oText)"; tLine.title = "终端：\(tText)"; cntLine.title = "\(sessions) 个会话 · \(phones) 个手机连接"; cntLine.isHidden = !tUp
         pairItem.isEnabled = tUp; oPauseItem.title = orbitPaused ? "恢复远程控制" : "暂停远程控制"; tPauseItem.title = terminal.paused ? "恢复终端" : "暂停终端"
         loginItem.state = loginOn ? .on : .off; keysItem.state = keysEnabled ? .on : .off
-        let oDet = orbit.status == "unconfigured" ? "运行 MacRemote --setup wss://<中转域名>/agent 完成配对。" : "中转服务器：\(oRelay ?? "?")"
+        let oDet = orbit.status == "unconfigured" ? "运行 MacRemote --setup wss://<中转域名>/agent/orbit 完成配对。" : "中转服务器：\(oRelay ?? "?")"
         let tDet = terminal.link == "unconfigured" ? "在 remote-term 目录运行 node agent/setup.js。" : terminal.link == "unsafe" ? "权限隔离失败，点「重启终端」重试。" : "中转服务器：\(tRelay ?? "?")。暂停或退出会结束所有会话。"
         statusWin?.update(icon: icon, oText: oText, oDet: oDet, oPaused: orbitPaused, oCfg: orbit.status != "unconfigured",
                           tText: tText, tDet: tDet, tPaused: terminal.paused, canRestart: !terminal.paused && terminal.link != "unconfigured", canPair: tUp,

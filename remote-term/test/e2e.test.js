@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { toB64u } from '../shared/bytes.js';
-import { createRelay } from '../relay/server.js';
+import { createRelay } from '../../relay/server.js';
 import { SoftPasskey } from './helpers/authenticator.js';
 import { FakePhone, waitFor } from './helpers/phone.js';
 
@@ -77,7 +77,7 @@ test('pairing stores passkey on Mac and logs phone in once', async () => {
   ticket = await phone.pair(reply.url, passkey, 'iPhone e2e');
   assert.ok(ticket.tid && phone.cookie);
   const st = await fetch(`http://127.0.0.1:${port}/api/status`, { headers: { cookie: phone.cookie } });
-  assert.deepEqual(await st.json(), { ok: true, online: true, version: '0.1.0', paired: true });
+  assert.deepEqual(await st.json(), { ok: true, online: true, orbitOnline: false, version: '0.1.0', paired: true, unlocked: true });
   const saved = JSON.parse(await readFile(join(agentHome, 'credentials.json'), 'utf8'));
   assert.equal(saved.credentials[0].id, passkey.id);
   assert.equal((await phone.post('/api/pair/options', { pid: 'x', e: toB64u(randomBytes(65)) })).status, 410);

@@ -2,6 +2,7 @@ node_modules/
 bin/
 build/
 relay/data/
+web/app/vendor/
 *.log
 .env
 .env.*

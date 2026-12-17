@@ -108,6 +108,7 @@ export function createAudit(file) {
 }
 
 export function verifyAgentToken(authHeader, expectedDigest) {
+  if (!expectedDigest) return false;
   const token = /^Bearer (\S+)$/.exec(authHeader ?? '')?.[1];
   return Boolean(token) && timingSafeEqual(createHash('sha256').update(token).digest(), expectedDigest);
 }
@@ -115,8 +116,8 @@ export function verifyAgentToken(authHeader, expectedDigest) {
 export const rejectUpgrade = (socket, status) => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); socket.destroy(); };
 
 export class SessionStore {
-  constructor({ file = null, idleMs = 12 * 3600_000, absoluteMs = 7 * 24 * 3600_000, now = Date.now, maxSessions = 50 } = {}) {
-    Object.assign(this, { file, idleMs, absoluteMs, now, maxSessions, entries: new Map(), tail: Promise.resolve() });
+  constructor({ file = null, idleMs = 30 * 24 * 3600_000, absoluteMs = 90 * 24 * 3600_000, unlockIdleMs = 12 * 3600_000, now = Date.now, maxSessions = 50 } = {}) {
+    Object.assign(this, { file, idleMs, absoluteMs, unlockIdleMs, now, maxSessions, entries: new Map(), tail: Promise.resolve() });
   }
   static keyOf(id) { return createHash('sha256').update(String(id)).digest('hex'); }
   async load() {
@@ -137,9 +138,12 @@ export class SessionStore {
     return this.tail;
   }
   expired(s, at) { return at - s.seenAt > this.idleMs || at - s.createdAt > this.absoluteMs; }
+  isUnlocked(s, at = this.now()) { return !s.locked && at - (s.unlockedAt ?? s.seenAt ?? s.createdAt) <= this.unlockIdleMs; }
   create(info = {}) {
     const id = randomBytes(32).toString('base64url'), at = this.now();
-    this.entries.set(SessionStore.keyOf(id), { ip: info.ip ?? '', ua: String(info.ua ?? '').slice(0, 160), createdAt: at, seenAt: at, savedSeenAt: at });
+    this.entries.set(SessionStore.keyOf(id), {
+      ip: info.ip ?? '', ua: String(info.ua ?? '').slice(0, 160), createdAt: at, seenAt: at, savedSeenAt: at, unlockedAt: at, locked: false,
+    });
     while (this.entries.size > this.maxSessions) this.entries.delete(this.entries.keys().next().value);
     this.save();
     return id;
@@ -152,7 +156,23 @@ export class SessionStore {
     if (this.expired(s, at)) { this.entries.delete(key); this.save(); return null; }
     s.seenAt = at;
     if (this.file && at - (s.savedSeenAt ?? 0) > PERSIST_SEEN_MS) { s.savedSeenAt = at; this.save(); }
-    return { key, session: s };
+    return { key, session: s, unlocked: this.isUnlocked(s, at) };
+  }
+  touchUnlocked(id) {
+    const found = this.touch(id);
+    if (!found || !found.unlocked) return found ? { ...found, unlocked: false } : null;
+    const at = this.now();
+    found.session.unlockedAt = at;
+    if (this.file && at - (found.session.savedSeenAt ?? 0) > PERSIST_SEEN_MS) { found.session.savedSeenAt = at; this.save(); }
+    return found;
+  }
+  lockKey(key) { const s = this.entries.get(key); if (s && !s.locked) { s.locked = true; this.save(); } }
+  lock(id) { const key = SessionStore.keyOf(id); this.lockKey(key); return key; }
+  unlock(id) {
+    const found = this.touch(id);
+    if (!found) return false;
+    found.session.locked = false; found.session.unlockedAt = this.now(); this.save();
+    return true;
   }
   destroy(id) { const key = SessionStore.keyOf(id); if (this.entries.delete(key)) this.save(); return key; }
   sweep() {
