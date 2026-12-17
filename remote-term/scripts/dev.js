@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createRelay } from '../relay/server.js';
+import { createRelay } from '../../relay/server.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DEV = `${ROOT}.dev/`;

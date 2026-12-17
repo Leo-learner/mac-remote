@@ -1,4 +1,4 @@
-// UI helpers, bottom sheets, session switcher, settings, compose bar, and Web Push client.
+// UI helpers, unified bottom sheets, action picker, session switcher, settings, compose bar, and Web Push.
 import { fromB64u, toB64u } from '/shared/bytes.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
@@ -16,11 +16,38 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
-let openedSheet = null, toastTimer = null;
+let openedSheet = null, toastTimer = null, sheetCancel = null;
 export const sheetIsOpen = (s) => openedSheet === s;
-export function openSheet(s) { if (openedSheet === s) return; closeSheet(); openedSheet = s; s.hidden = false; document.documentElement.dataset.sheet = s.id; requestAnimationFrame(() => s.classList.add('open')); }
-export function closeSheet() { if (!openedSheet) return; const s = openedSheet; openedSheet = null; s.classList.remove('open'); delete document.documentElement.dataset.sheet; setTimeout(() => { if (openedSheet !== s) s.hidden = true; }, 220); }
-export function toast(text, ms = 2200) { const el = $('#toast'); el.textContent = text; el.hidden = false; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.remove('show'); setTimeout(() => { el.hidden = true; }, 200); }, ms); }
+export function openSheet(s, onCancel = null) {
+  if (openedSheet === s) return;
+  closeSheet();
+  openedSheet = s; sheetCancel = onCancel; s.hidden = false; document.documentElement.dataset.sheet = s.id;
+  requestAnimationFrame(() => s.classList.add('open'));
+}
+export function closeSheet() {
+  if (!openedSheet) return;
+  const s = openedSheet, cancel = sheetCancel; openedSheet = null; sheetCancel = null;
+  s.classList.remove('open'); delete document.documentElement.dataset.sheet;
+  setTimeout(() => { if (openedSheet !== s) s.hidden = true; }, 220);
+  cancel?.();
+}
+export function actionSheet({ title, message = '', options }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; sheetCancel = null; closeSheet(); resolve(v); };
+    $('#action-title').textContent = title;
+    const msg = $('#action-message'); msg.textContent = message; msg.hidden = !message;
+    $('#action-options').replaceChildren(...options.map((o) => h('button', {
+      type: 'button', class: `action-option${o.danger ? ' danger' : ''}${o.checked ? ' checked' : ''}`,
+      onclick: () => finish(o.value),
+    }, h('span', {}, o.label), o.detail ? h('small', {}, o.detail) : null)));
+    openSheet($('#action-sheet'), () => { if (!done) { done = true; resolve(null); } });
+  });
+}
+export function toast(text, tone = 'info', ms = 2400) {
+  const el = $('#toast'); el.textContent = text; el.dataset.tone = tone; el.hidden = false; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.remove('show'); setTimeout(() => { el.hidden = true; }, 200); }, ms);
+}
 export function confirmDialog({ title, message, confirm = '确定', cancel = '取消', destructive = false }) {
   const d = $('#confirm'), ok = $('[data-choice="ok"]', d), no = $('[data-choice="cancel"]', d);
   $('.dialog-title', d).textContent = title; $('.dialog-message', d).textContent = message;
@@ -103,18 +130,18 @@ const row = (label, ...ctrls) => h('div', { class: 'settings-row' }, h('span', {
 const toggle = (checked, fn) => h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => fn(e.target.checked) });
 
 export async function renderSettings(container, ctx) {
-  const { connection, view } = ctx, push = pushState();
+  const { connection, view, orbit } = ctx, push = pushState();
   const [sub, devices, pushPrefs] = await Promise.all([currentSubscription().catch(() => null), connection.request({ t: 'devices' }).catch(() => null), connection.request({ t: 'push-prefs' }).catch(() => null)]);
   const fontVal = h('span', { class: 'value' }, `${view.fontSize} pt`);
   const setFont = (d) => { view.fontSize += d; ctx.prefs.fontSize = view.fontSize; ctx.savePrefs(); ctx.refit(); fontVal.textContent = `${view.fontSize} pt`; };
-  const appearance = section('外观', row('字号', h('button', { type: 'button', class: 'stepper', 'aria-label': '缩小', onclick: () => setFont(-1) }, '−'), fontVal, h('button', { type: 'button', class: 'stepper', 'aria-label': '放大', onclick: () => setFont(1) }, '+')));
+  const appearance = section('外观', row('终端字号', h('button', { type: 'button', class: 'stepper', 'aria-label': '缩小', onclick: () => setFont(-1) }, '−'), fontVal, h('button', { type: 'button', class: 'stepper', 'aria-label': '放大', onclick: () => setFont(1) }, '+')));
 
   let notifications;
   if (!push.supported || !push.standalone) notifications = section('通知', h('p', { class: 'settings-note' }, push.standalone ? '这个浏览器不支持推送通知。' : '添加到主屏幕并从主屏幕打开后，才能开启通知：Safari 分享按钮 → 添加到主屏幕。'));
   else if (push.permission === 'denied') notifications = section('通知', h('p', { class: 'settings-note' }, '通知已被拒绝。到 iPhone 的「设置 → 通知」里找到这个 App 再打开。'));
-  else if (!sub) notifications = section('通知', row('推送通知', h('button', { type: 'button', class: 'pill', onclick: async () => { try { await enablePush(connection); toast('通知已开启'); } catch (e) { toast(e.code === 'denied' ? '通知被拒绝了' : '没能开启通知'); } ctx.rerender(); } }, '开启')));
+  else if (!sub) notifications = section('通知', row('推送通知', h('button', { type: 'button', class: 'pill', onclick: async () => { try { await enablePush(connection); toast('通知已开启'); } catch (e) { toast(e.code === 'denied' ? '通知被拒绝了' : '没能开启通知', 'error'); } ctx.rerender(); } }, '开启')));
   else {
-    const p = pushPrefs?.prefs ?? {}, upd = (patch) => connection.request({ t: 'push-prefs', prefs: patch }).catch(() => toast('没能保存'));
+    const p = pushPrefs?.prefs ?? {}, upd = (patch) => connection.request({ t: 'push-prefs', prefs: patch }).catch(() => toast('没能保存', 'error'));
     notifications = section('通知',
       row(`命令跑完（≥${p.minSeconds ?? 30} 秒）`, toggle(p.commands !== false, (on) => upd({ commands: on }))),
       row('终端响铃', toggle(p.bells !== false, (on) => upd({ bells: on }))),
@@ -137,12 +164,15 @@ export async function renderSettings(container, ctx) {
       pairing.replaceChildren(
         h('p', {}, `在另一台设备上打开（${new Date(expiresAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 前有效，限用一次）：`),
         h('code', { class: 'pair-link' }, url),
-        h('button', { type: 'button', class: 'pill', onclick: () => navigator.clipboard.writeText(url).then(() => toast('已复制链接'), () => toast('复制失败')) }, '复制链接'));
-    } catch { toast('电脑没有响应'); }
+        h('button', { type: 'button', class: 'pill', onclick: () => navigator.clipboard.writeText(url).then(() => toast('已复制链接'), () => toast('复制失败', 'error')) }, '复制链接'));
+    } catch { toast('电脑终端未响应', 'error'); }
   } }, '生成配对链接')), pairing);
 
   const agent = connection.agent ?? {};
   container.replaceChildren(appearance, notifications, devicesSec,
     section('安全', row('立即锁定', h('button', { type: 'button', class: 'pill secondary', onclick: ctx.onLock }, '锁定')), row('退出登录', h('button', { type: 'button', class: 'pill destructive', onclick: ctx.onLogout }, '退出'))),
-    section('关于', row('电脑', h('span', { class: 'value' }, agent.host ?? '—')), row('往返延迟', h('span', { class: 'value' }, connection.rtt === null ? '—' : `${connection.rtt} ms`)), row('版本', h('span', { class: 'value' }, agent.version ?? '—'))));
+    section('关于', row('电脑', h('span', { class: 'value' }, agent.host ?? orbit?.hostName ?? '—')),
+      row('控制服务', h('span', { class: 'value' }, orbit?.online ? '在线' : '未连接')),
+      row('终端延迟', h('span', { class: 'value' }, connection.rtt === null ? '—' : `${connection.rtt} ms`)),
+      row('版本', h('span', { class: 'value' }, agent.version ?? '—'))));
 }

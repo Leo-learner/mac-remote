@@ -4,7 +4,7 @@ import { decoder, encoder, fromB64u, toB64u } from '../../shared/bytes.js';
 import { ephemeralKey, loginChallenge, openBox, pairChallenge, pairProof, pairingId, startResume } from '../../shared/channel.js';
 import { OP, OUTER, controlFrame, dataFrame, handshakeFrame, outer, parseInner, parseOuter } from '../../shared/frames.js';
 
-const WebSocket = createRequire(new URL('../../relay/package.json', import.meta.url))('ws');
+const WebSocket = createRequire(new URL('../../../relay/package.json', import.meta.url))('ws');
 
 export async function waitFor(check, { timeout = 10_000, what = 'condition' } = {}) {
   for (const t0 = Date.now(); ;) {

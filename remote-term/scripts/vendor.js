@@ -1,8 +1,8 @@
-// Copies xterm.js browser builds into web/app/vendor (served only after login).
+// Copies xterm.js browser builds from web/node_modules into web/app/vendor (served only after login).
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const from = `${root}web/node_modules/@xterm/`, to = `${root}web/app/vendor/`;
 const files = [
   ['xterm/lib/xterm.mjs', 'xterm.mjs'],

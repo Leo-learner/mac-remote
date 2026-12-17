@@ -1,18 +1,18 @@
 {
   "name": "mac-remote",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Control this Mac from a phone through a relay: native Swift agent + zero-Express relay.",
+  "description": "Unified Harbor + Orbit remote Mac console: native Swift agent, E2E terminal, single Passkey relay.",
   "type": "module",
   "scripts": {
-    "setup": "npm --prefix relay install --omit=dev",
-    "icons": "swift helper/make-icons.swift web/public/icons",
+    "setup": "npm --prefix relay install --omit=dev && npm --prefix web install && npm --prefix remote-term/agent install --omit=dev && node remote-term/scripts/vendor.js",
+    "vendor": "node remote-term/scripts/vendor.js",
     "preview": "node scripts/preview.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js && npm --prefix remote-term test",
     "relay": "node relay/server.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "license": "MIT"
 }

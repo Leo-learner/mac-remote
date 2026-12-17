@@ -832,7 +832,7 @@ final class OrbitCore: NSObject, URLSessionWebSocketDelegate {
     }
 
     static func runSetup(_ args: [String]) -> Never {
-        guard let u = args.first, u.hasPrefix("ws://") || u.hasPrefix("wss://") else { fputs("usage: MacRemote --setup <wss://host/agent> [--force]\n", stderr); exit(1) }
+        guard let u = args.first, u.hasPrefix("ws://") || u.hasPrefix("wss://") else { fputs("usage: MacRemote --setup <wss://host/agent/orbit> [--force]\n", stderr); exit(1) }
         let core = OrbitCore()
         if !args.contains("--force"), FileManager.default.fileExists(atPath: core.configURL.path) { fputs("\(core.configURL.path) exists (--force to replace)\n", stderr); exit(1) }
         var raw = [UInt8](repeating: 0, count: 32); _ = SecRandomCopyBytes(kSecRandomDefault, 32, &raw)
@@ -840,7 +840,7 @@ final class OrbitCore: NSObject, URLSessionWebSocketDelegate {
         try? FileManager.default.createDirectory(at: core.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let json = (try? JSONSerialization.data(withJSONObject: ["relayUrl": u, "deviceToken": tok], options: [.prettyPrinted, .sortedKeys])) ?? Data()
         FileManager.default.createFile(atPath: core.configURL.path, contents: json + Data("\n".utf8), attributes: [.posixPermissions: 0o600])
-        print("wrote \(core.configURL.path)\nAGENT_TOKEN_SHA256=\(SHA256.hash(data: Data(tok.utf8)).map { String(format: "%02x", $0) }.joined())")
+        print("wrote \(core.configURL.path)\nORBIT_TOKEN_SHA256=\(SHA256.hash(data: Data(tok.utf8)).map { String(format: "%02x", $0) }.joined())")
         exit(0)
     }
 
